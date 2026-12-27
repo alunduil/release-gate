@@ -4,7 +4,11 @@ Approve a deployment only when its commit is on the repository's default branch,
 
 ## How it decides
 
-The `alunduil-release-gate` GitHub App sends the Worker a webhook when a run waits on an environment that enables the App as a protection rule. The Worker compares the run's commit with the repository's default branch, then answers the run with a comment naming the result.
+The `alunduil-release-gate` GitHub App sends the Worker a webhook when a run waits on an environment that enables the App as a protection rule. The Worker answers with a comment naming the reason.
+
+The Worker rejects the run unless `push`, `release`, or `workflow_dispatch` triggered it. A pull request's run executes a merge with a branch its author picks, so the run's commit doesn't identify the code.
+
+It then compares the run's commit with the repository's default branch:
 
 | Compare result          | Decision |
 | ----------------------- | -------- |

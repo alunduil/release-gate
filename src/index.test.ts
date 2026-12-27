@@ -66,7 +66,7 @@ beforeEach(() => {
   calls = [];
   routes = {
     [TOKEN]: () => Response.json({ token: 'installation-token' }, { status: 201 }),
-    [RUN]: () => Response.json({ head_sha: SHA }),
+    [RUN]: () => Response.json({ event: 'release', head_sha: SHA }),
     [REPOSITORY]: () => Response.json({ default_branch: 'trunk' }),
     [COMPARE]: () => Response.json({ status: 'identical' }),
     [DECISION]: () => new Response(null, { status: 204 }),
@@ -161,6 +161,22 @@ describe('decision', () => {
   });
 
   it.each([
+    ['push', 'approved'],
+    ['release', 'approved'],
+    ['workflow_dispatch', 'approved'],
+    ['pull_request', 'rejected'],
+    ['pull_request_review', 'rejected'],
+    ['workflow_run', 'rejected'],
+    [undefined, 'rejected'],
+  ])('when %s triggered a default-branch commit, the run is %s', async (event, state) => {
+    routes[RUN] = () => Response.json({ event, head_sha: SHA });
+
+    await deliver(JSON.stringify(payload));
+
+    expect(decisions()).toMatchObject([{ state }]);
+  });
+
+  it.each([
     ['run', RUN],
     ['repository', REPOSITORY],
     ['compare', COMPARE],
@@ -185,10 +201,10 @@ describe('decision', () => {
   });
 
   it.each([
-    ['run has no commit', RUN],
-    ['repository has no default branch', REPOSITORY],
-  ])('rejects the run when the %s', async (_, route) => {
-    routes[route] = () => Response.json({});
+    ['run has no commit', RUN, { event: 'push' }],
+    ['repository has no default branch', REPOSITORY, {}],
+  ])('rejects the run when the %s', async (_, route, body) => {
+    routes[route] = () => Response.json(body);
 
     await deliver(JSON.stringify(payload));
 
@@ -210,9 +226,14 @@ describe('authentication', () => {
         .update(`${header}.${claims}`)
         .verify(publicKey, signature, 'base64url'),
     ).toBe(true);
-    expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({
-      iss: '5851419',
-    });
+    const { iss, iat, exp } = JSON.parse(Buffer.from(claims, 'base64url').toString()) as {
+      iss: string;
+      iat: number;
+      exp: number;
+    };
+    expect(iss).toBe('5851419');
+    // GitHub refuses a longer lifetime.
+    expect(exp - iat).toBeLessThanOrEqual(600);
     expect(new Set(rest.map(({ authorization }) => authorization))).toEqual(
       new Set(['Bearer installation-token']),
     );

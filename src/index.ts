@@ -10,6 +10,11 @@ import { createHmac, createSign, timingSafeEqual } from 'node:crypto';
 const API = 'https://api.github.com';
 const API_TIMEOUT_MS = 5_000;
 
+// Events whose runs execute the commit in `head_sha`. A pull request's run
+// executes a merge with its base, a branch its author picks, while `head_sha`
+// names only the head.
+const TRUSTED_EVENTS = ['push', 'release', 'workflow_dispatch'];
+
 interface ProtectionRuleRequest {
   action: string;
   environment: string;
@@ -63,12 +68,18 @@ async function github(path: string, token: string, body?: object): Promise<Respo
 async function decide(repo: string, runId: string, token: string): Promise<Decision> {
   try {
     const [run, repository] = await Promise.all([
-      github(`${repo}/actions/runs/${runId}`, token).then((r) => r.json<{ head_sha: string }>()),
+      github(`${repo}/actions/runs/${runId}`, token).then((r) =>
+        r.json<{ event: string; head_sha: string }>(),
+      ),
       github(repo, token).then((r) => r.json<{ default_branch: string }>()),
     ]);
-    const { head_sha: sha } = run;
+    const { event, head_sha: sha } = run;
     const { default_branch: branch } = repository;
     if (!sha || !branch) throw new Error('GitHub omitted the commit or the default branch');
+
+    if (!TRUSTED_EVENTS.includes(event)) {
+      return { state: 'rejected', comment: `Runs triggered by ${event} aren't approved.` };
+    }
 
     // Fully qualified, so a tag named after the branch can't stand in for it.
     const base = encodeURIComponent(`refs/heads/${branch}`);
