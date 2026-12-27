@@ -1,28 +1,23 @@
 # release-gate
 
-Approve a deployment only when its commit is on the repository's default branch, by answering GitHub's custom deployment protection rule from a Cloudflare Worker.
+A Cloudflare Worker that approves a deployment only when its commit is on the repository's default branch. It answers GitHub's [custom deployment protection rules](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/create-custom-protection-rules).
 
 ## How it decides
 
-The `alunduil-release-gate` GitHub App sends the Worker a webhook when a run waits on an environment that enables the App as a protection rule. The Worker answers with a comment naming the reason.
+When an environment uses the `alunduil-release-gate` GitHub App as a protection rule, each run that deploys to it waits for the Worker's decision. The Worker approves a run when both conditions hold:
 
-The Worker rejects the run unless `push`, `release`, or `workflow_dispatch` triggered it. A pull request's run executes a merge with a branch its author picks, so the run's commit doesn't identify the code.
+- `push`, `release`, or `workflow_dispatch` triggered the run. Other events can run code that isn't in the run's commit. For example, a `pull_request` run includes the base branch, which the pull request's author chooses.
+- GitHub reports the commit as `identical` to the default branch or `behind` it.
 
-It then compares the run's commit with the repository's default branch:
+The Worker rejects every other run, and any run it can't check because a GitHub API request fails. Its comment on the run gives the reason.
 
-| Compare result          | Decision |
-| ----------------------- | -------- |
-| `identical` or `behind` | Approved |
-| Anything else           | Rejected |
-| A GitHub API error      | Rejected |
-
-If the Worker can't sign in to GitHub or can't post its decision, the run keeps waiting. The App's **Advanced** settings page lists the failed delivery, where you can redeliver it.
+If the Worker can't sign in to GitHub or post its decision, the run keeps waiting. To retry, redeliver the webhook from the App's **Advanced** settings page.
 
 ## Deploy
 
-[`deploy.yml`](.github/workflows/deploy.yml) deploys every push to `main`. After replacing the App's key or webhook secret, run it by hand to deploy the new value.
+[`deploy.yml`](.github/workflows/deploy.yml) deploys every push to `main`. After replacing the App's key or webhook secret, run the workflow by hand to deploy the new value.
 
-[alunduil-infrastructure](https://github.com/alunduil/alunduil-infrastructure) manages the credentials, and pins the names of the workflow file and the Worker. Renaming either breaks the gate.
+[alunduil-infrastructure](https://github.com/alunduil/alunduil-infrastructure) manages the credentials and relies on the names of the workflow file and the Worker. Renaming either breaks the gate.
 
 ## Develop
 

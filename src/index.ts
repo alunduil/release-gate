@@ -10,9 +10,9 @@ import { createHmac, createSign, timingSafeEqual } from 'node:crypto';
 const API = 'https://api.github.com';
 const API_TIMEOUT_MS = 5_000;
 
-// Events whose runs execute the commit in `head_sha`. A pull request's run
-// executes a merge with its base, a branch its author picks, while `head_sha`
-// names only the head.
+// For these events, `head_sha` identifies all the code that runs. A
+// `pull_request` run also includes the base branch, which the pull request's
+// author chooses.
 const TRUSTED_EVENTS = ['push', 'release', 'workflow_dispatch'];
 
 interface ProtectionRuleRequest {
@@ -89,10 +89,10 @@ async function decide(repo: string, runId: string, token: string): Promise<Decis
     if (!sha || !branch) throw new Error('GitHub omitted the commit or the default branch');
 
     if (!TRUSTED_EVENTS.includes(event)) {
-      return { state: 'rejected', comment: `Runs triggered by ${event} aren't approved.` };
+      return { state: 'rejected', comment: `The gate doesn't approve ${event} runs.` };
     }
 
-    // Fully qualified, so a tag named after the branch can't stand in for it.
+    // A bare branch name could match a tag.
     const base = encodeURIComponent(`refs/heads/${branch}`);
     const { status } = await getJson<{ status: string }>(
       `${repo}/compare/${base}...${sha}?per_page=1`,
@@ -102,10 +102,10 @@ async function decide(repo: string, runId: string, token: string): Promise<Decis
 
     return {
       state: onDefaultBranch ? 'approved' : 'rejected',
-      comment: `Comparing ${sha} with ${branch}: ${status}.`,
+      comment: `Commit ${sha} ${onDefaultBranch ? 'is' : "isn't"} on ${branch} (compare status: ${status}).`,
     };
   } catch (error) {
-    return { state: 'rejected', comment: `Couldn't compare the commit: ${String(error)}.` };
+    return { state: 'rejected', comment: `Couldn't check the commit: ${String(error)}.` };
   }
 }
 
@@ -126,8 +126,8 @@ async function answer(request: ProtectionRuleRequest, env: Env): Promise<Respons
     console.log({ repo, runId, ...decision });
     return new Response(`${decision.state}: ${decision.comment}\n`);
   } catch (error) {
-    // Undelivered, so the run keeps waiting. The status marks the delivery
-    // failed in the App's log, where it can be redelivered.
+    // The run keeps waiting. An error status marks the delivery as failed in
+    // the App's settings, where it can be redelivered.
     console.error({ repo, runId, error: String(error) });
     return new Response('could not answer the run\n', { status: 502 });
   }
@@ -150,7 +150,7 @@ export default {
     const payload = JSON.parse(body.toString()) as ProtectionRuleRequest;
     if (payload.action !== 'requested') return new Response(null, { status: 204 });
 
-    // GitHub hangs up after ten seconds, which would otherwise cancel the work.
+    // Finishes the work even if GitHub hangs up, which it does after ten seconds.
     const answered = answer(payload, env);
     ctx.waitUntil(answered);
     return answered;

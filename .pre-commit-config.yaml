@@ -31,7 +31,7 @@ repos:
     hooks:
       - id: actionlint
 
-  # Versions come from package.json; run `pnpm install` first.
+  # These hooks need `pnpm install`.
   - repo: local
     hooks:
       - id: prettier

@@ -112,7 +112,7 @@ describe('signature', () => {
     expect(calls).toEqual([]);
   });
 
-  it('matches nothing when the webhook secret is empty', async () => {
+  it('makes no API call when the webhook secret is empty', async () => {
     const response = await deliver({
       signature: sign(body, ''),
       bindings: { ...env, WEBHOOK_SECRET: '' },
@@ -141,13 +141,13 @@ describe('deliveries it ignores', () => {
 
 describe('decision', () => {
   it.each([
-    ['identical', 'approved'],
-    ['behind', 'approved'],
-    ['ahead', 'rejected'],
-    ['diverged', 'rejected'],
-    ['a status GitHub adds later', 'rejected'],
-    [undefined, 'rejected'],
-  ])('when the compare reports %s, the run is %s', async (status, state) => {
+    ['identical', 'approved', 'is'],
+    ['behind', 'approved', 'is'],
+    ['ahead', 'rejected', "isn't"],
+    ['diverged', 'rejected', "isn't"],
+    ['an unknown status', 'rejected', "isn't"],
+    [undefined, 'rejected', "isn't"],
+  ])('when the compare reports %s, the run is %s', async (status, state, verb) => {
     routes[COMPARE] = () => Response.json({ status });
 
     const response = await deliver();
@@ -157,7 +157,7 @@ describe('decision', () => {
       {
         environment_name: 'publish',
         state,
-        comment: `Comparing ${SHA} with trunk: ${status}.`,
+        comment: `Commit ${SHA} ${verb} on trunk (compare status: ${status}).`,
       },
     ]);
   });
@@ -170,7 +170,7 @@ describe('decision', () => {
     ['pull_request_review', 'rejected'],
     ['workflow_run', 'rejected'],
     [undefined, 'rejected'],
-  ])('when %s triggered a default-branch commit, the run is %s', async (event, state) => {
+  ])('when %s triggers a run of a default-branch commit, the run is %s', async (event, state) => {
     routes[RUN] = () => Response.json({ event, head_sha: SHA });
 
     await deliver();
@@ -192,7 +192,7 @@ describe('decision', () => {
     ]);
   });
 
-  it('rejects the run when the compare request never completes', async () => {
+  it('rejects the run when the compare request times out', async () => {
     routes[COMPARE] = () => {
       throw new Error('timed out');
     };

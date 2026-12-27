@@ -7,7 +7,7 @@ on:
   push:
     branches:
       - main
-  # Redeploys after a credential is replaced.
+  # Run by hand to deploy a replaced credential.
   workflow_dispatch:
 
 permissions: {}
@@ -30,7 +30,7 @@ jobs:
 
       - uses: ./.github/actions/setup-node-pnpm
 
-      # CI's test job isn't a required check.
+      # Merging doesn't require CI's tests to pass.
       - run: pnpm run test
 
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0

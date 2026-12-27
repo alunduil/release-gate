@@ -2,7 +2,7 @@
 extends: default
 
 rules:
-  # Workflow YAML carries URLs and SHA pins that shouldn't be wrapped.
+  # SHA-pinned actions don't fit in the default 80.
   line-length:
     max: 120
     level: warning
