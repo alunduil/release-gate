@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The App's webhook URL contains this name, so renaming it breaks the gate.
+  "name": "release-gate",
+  "main": "src/index.ts",
+  "account_id": "76626ec3f004e86f1a4d85faca9ac3a2",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  // A preview URL would keep a superseded version of the gate reachable.
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "vars": { "APP_ID": "5851419" },
+  "secrets": { "required": ["APP_PRIVATE_KEY", "WEBHOOK_SECRET"] },
+}

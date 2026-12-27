@@ -1,0 +1,59 @@
+---
+# The credentials' workload-identity provider admits only this file on main, so
+# renaming or moving it revokes the deploy's access.
+name: Deploy
+
+on:
+  push:
+    branches:
+      - main
+  # Redeploys after a credential is replaced.
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  worker:
+    name: Deploy the Worker
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-worker
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-node-pnpm
+
+      # CI's test job isn't a required check.
+      - run: pnpm run test
+
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL }}
+
+      - id: credentials
+        uses: google-github-actions/get-secretmanager-secrets@bc9c54b29fdffb8a47776820a7d26e77b379d262 # v3.0.0
+        with:
+          secrets: |-
+            app-private-key:alunduil/${{ secrets.APP_PRIVATE_KEY_SECRET_NAME }}
+            webhook-secret:alunduil/${{ secrets.WEBHOOK_SECRET_SECRET_NAME }}
+            cloudflare-api-token:alunduil/${{ secrets.CLOUDFLARE_API_TOKEN_SECRET_NAME }}
+
+      - name: Deploy with the Worker's secrets
+        env:
+          APP_PRIVATE_KEY: ${{ steps.credentials.outputs.app-private-key }}
+          WEBHOOK_SECRET: ${{ steps.credentials.outputs.webhook-secret }}
+          CLOUDFLARE_API_TOKEN: ${{ steps.credentials.outputs.cloudflare-api-token }}
+        run: |
+          secrets_file="${RUNNER_TEMP}/worker-secrets.json"
+          trap 'rm -f "${secrets_file}"' EXIT
+          (umask 077 && jq -n '{APP_PRIVATE_KEY: env.APP_PRIVATE_KEY, WEBHOOK_SECRET: env.WEBHOOK_SECRET}' \
+            >"${secrets_file}")
+          pnpm run deploy --secrets-file "${secrets_file}"
