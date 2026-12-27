@@ -1,0 +1,53 @@
+---
+exclude: ^pnpm-lock\.yaml$
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-added-large-files
+      - id: detect-private-key
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: ['--fix=lf']
+      - id: check-yaml
+
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.25.0
+    hooks:
+      - id: markdownlint-cli2
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+        args: ['--strict']
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
+  # These hooks need `pnpm install`.
+  - repo: local
+    hooks:
+      - id: prettier
+        name: prettier
+        entry: pnpm exec prettier --write
+        language: system
+        types_or: [javascript, ts, json, yaml, markdown]
+      - id: eslint
+        name: eslint
+        entry: pnpm run lint
+        language: system
+        pass_filenames: false
+        types_or: [javascript, ts]
+      - id: typecheck
+        name: typecheck
+        entry: pnpm run typecheck
+        language: system
+        pass_filenames: false
+        types: [ts]

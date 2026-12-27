@@ -1,0 +1,12 @@
+---
+# pnpm reads its settings from this file, even without a workspace.
+
+allowBuilds:
+  esbuild: true
+  sharp: false
+  workerd: true
+
+saveExact: true
+
+# Three days in minutes, matching alunduil/renovate-config.
+minimumReleaseAge: 4320

@@ -1,0 +1,7 @@
+{
+  "config": {
+    // Prettier owns wrapping.
+    "MD013": false,
+  },
+  "ignores": ["node_modules"],
+}
