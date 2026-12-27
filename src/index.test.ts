@@ -40,17 +40,25 @@ const sign = (body: string, secret = env.WEBHOOK_SECRET) =>
 let routes: Record<string, () => Response>;
 let calls: { route: string; authorization: string | null; body: string }[];
 
-async function deliver(
-  body: string,
-  signature: string | null = sign(body),
+interface Delivery {
+  body?: string;
+  signature?: string | null;
+  event?: string;
+  bindings?: Env;
+}
+
+async function deliver({
+  body = JSON.stringify(payload),
+  signature = sign(body),
   event = 'deployment_protection_rule',
-): Promise<Response> {
+  bindings = env,
+}: Delivery = {}): Promise<Response> {
   const headers = new Headers({ 'x-github-event': event });
   if (signature !== null) headers.set('x-hub-signature-256', signature);
   const ctx = createExecutionContext();
   const response = await worker.fetch(
     new Request('https://gate.example/', { method: 'POST', headers, body }) as never,
-    env,
+    bindings,
     ctx,
   );
   await waitOnExecutionContext(ctx);
@@ -98,22 +106,17 @@ describe('signature', () => {
     ['missing its algorithm', sign(body).slice('sha256='.length)],
     ['truncated', sign(body).slice(0, -1)],
   ])('makes no API call when it is %s', async (_, signature) => {
-    const response = await deliver(body, signature);
+    const response = await deliver({ signature });
 
     expect(response.status).toBe(401);
     expect(calls).toEqual([]);
   });
 
   it('matches nothing when the webhook secret is empty', async () => {
-    const response = await worker.fetch(
-      new Request('https://gate.example/', {
-        method: 'POST',
-        headers: { 'x-hub-signature-256': sign(body, '') },
-        body,
-      }) as never,
-      { ...env, WEBHOOK_SECRET: '' },
-      createExecutionContext(),
-    );
+    const response = await deliver({
+      signature: sign(body, ''),
+      bindings: { ...env, WEBHOOK_SECRET: '' },
+    });
 
     expect(response.status).toBe(401);
     expect(calls).toEqual([]);
@@ -122,15 +125,14 @@ describe('signature', () => {
 
 describe('deliveries it ignores', () => {
   it('ignores other actions', async () => {
-    const response = await deliver(JSON.stringify({ ...payload, action: 'completed' }));
+    const response = await deliver({ body: JSON.stringify({ ...payload, action: 'completed' }) });
 
     expect(response.status).toBe(204);
     expect(calls).toEqual([]);
   });
 
   it('ignores other events', async () => {
-    const body = JSON.stringify(payload);
-    const response = await deliver(body, sign(body), 'ping');
+    const response = await deliver({ event: 'ping' });
 
     expect(response.status).toBe(204);
     expect(calls).toEqual([]);
@@ -148,7 +150,7 @@ describe('decision', () => {
   ])('when the compare reports %s, the run is %s', async (status, state) => {
     routes[COMPARE] = () => Response.json({ status });
 
-    const response = await deliver(JSON.stringify(payload));
+    const response = await deliver();
 
     expect(response.status).toBe(200);
     expect(decisions()).toEqual([
@@ -171,7 +173,7 @@ describe('decision', () => {
   ])('when %s triggered a default-branch commit, the run is %s', async (event, state) => {
     routes[RUN] = () => Response.json({ event, head_sha: SHA });
 
-    await deliver(JSON.stringify(payload));
+    await deliver();
 
     expect(decisions()).toMatchObject([{ state }]);
   });
@@ -183,7 +185,7 @@ describe('decision', () => {
   ])('rejects the run when the %s request fails', async (_, route) => {
     routes[route] = () => new Response(null, { status: 500 });
 
-    await deliver(JSON.stringify(payload));
+    await deliver();
 
     expect(decisions()).toMatchObject([
       { state: 'rejected', comment: expect.stringContaining('returned 500') as string },
@@ -195,7 +197,7 @@ describe('decision', () => {
       throw new Error('timed out');
     };
 
-    await deliver(JSON.stringify(payload));
+    await deliver();
 
     expect(decisions()).toMatchObject([{ state: 'rejected' }]);
   });
@@ -206,7 +208,7 @@ describe('decision', () => {
   ])('rejects the run when the %s', async (_, route, body) => {
     routes[route] = () => Response.json(body);
 
-    await deliver(JSON.stringify(payload));
+    await deliver();
 
     expect(decisions()).toMatchObject([{ state: 'rejected' }]);
   });
@@ -214,7 +216,7 @@ describe('decision', () => {
 
 describe('authentication', () => {
   it("signs in with the App's key and decides as the installation", async () => {
-    await deliver(JSON.stringify(payload));
+    await deliver();
 
     const [minted, ...rest] = calls;
     const [header, claims, signature] = (minted?.authorization ?? '')
@@ -245,7 +247,7 @@ describe('authentication', () => {
   ])('fails the delivery when GitHub refuses %s', async (_, route) => {
     routes[route] = () => new Response(null, { status: 403 });
 
-    const response = await deliver(JSON.stringify(payload));
+    const response = await deliver();
 
     expect(response.status).toBe(502);
   });
