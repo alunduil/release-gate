@@ -48,8 +48,9 @@ function appJwt(env: Env): string {
 }
 
 async function github(path: string, token: string, body?: object): Promise<Response> {
+  const method = body ? 'POST' : 'GET';
   const response = await fetch(`${API}${path}`, {
-    method: body ? 'POST' : 'GET',
+    method,
     headers: {
       accept: 'application/vnd.github+json',
       authorization: `Bearer ${token}`,
@@ -60,18 +61,28 @@ async function github(path: string, token: string, body?: object): Promise<Respo
     signal: AbortSignal.timeout(API_TIMEOUT_MS),
   });
   if (!response.ok) {
-    throw new Error(`${body ? 'POST' : 'GET'} ${path} returned ${response.status}`);
+    throw new Error(`${method} ${path} returned ${response.status}`);
   }
   return response;
+}
+
+async function getJson<T>(path: string, token: string): Promise<T> {
+  const response = await github(path, token);
+  return response.json<T>();
+}
+
+async function installationToken(installationId: number, env: Env): Promise<string> {
+  const path = `/app/installations/${installationId}/access_tokens`;
+  const response = await github(path, appJwt(env), {});
+  const { token } = await response.json<{ token: string }>();
+  return token;
 }
 
 async function decide(repo: string, runId: string, token: string): Promise<Decision> {
   try {
     const [run, repository] = await Promise.all([
-      github(`${repo}/actions/runs/${runId}`, token).then((r) =>
-        r.json<{ event: string; head_sha: string }>(),
-      ),
-      github(repo, token).then((r) => r.json<{ default_branch: string }>()),
+      getJson<{ event: string; head_sha: string }>(`${repo}/actions/runs/${runId}`, token),
+      getJson<{ default_branch: string }>(repo, token),
     ]);
     const { event, head_sha: sha } = run;
     const { default_branch: branch } = repository;
@@ -83,11 +94,14 @@ async function decide(repo: string, runId: string, token: string): Promise<Decis
 
     // Fully qualified, so a tag named after the branch can't stand in for it.
     const base = encodeURIComponent(`refs/heads/${branch}`);
-    const comparison = await github(`${repo}/compare/${base}...${sha}?per_page=1`, token);
-    const { status } = await comparison.json<{ status: string }>();
+    const { status } = await getJson<{ status: string }>(
+      `${repo}/compare/${base}...${sha}?per_page=1`,
+      token,
+    );
+    const onDefaultBranch = status === 'identical' || status === 'behind';
 
     return {
-      state: status === 'identical' || status === 'behind' ? 'approved' : 'rejected',
+      state: onDefaultBranch ? 'approved' : 'rejected',
       comment: `Comparing ${sha} with ${branch}: ${status}.`,
     };
   } catch (error) {
@@ -103,12 +117,7 @@ async function answer(request: ProtectionRuleRequest, env: Env): Promise<Respons
   if (!runId) return new Response('no run in the callback URL\n', { status: 400 });
 
   try {
-    const minted = await github(
-      `/app/installations/${request.installation.id}/access_tokens`,
-      appJwt(env),
-      {},
-    );
-    const { token } = await minted.json<{ token: string }>();
+    const token = await installationToken(request.installation.id, env);
     const decision = await decide(repo, runId, token);
     await github(`${repo}/actions/runs/${runId}/deployment_protection_rule`, token, {
       environment_name: request.environment,
